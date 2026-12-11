@@ -32,6 +32,8 @@ And the [release validation playbook](playbooks/release-validation.md), which is
 
 Plus two small playbooks: [bug-fix](playbooks/bug-fix.md) (reproduce first, failing test, root cause, evidence) and [decision log](playbooks/decision-log.md) (a one-line-per-decision record a human can skim).
 
+For prompt-injection and git-exfiltration defense, see the [indirect prompt injection playbook](playbooks/indirect-prompt-injection.md), the [block-git-exfil hook](hooks/block-git-exfil/README.md), and the [permission baseline](docs/permission-baseline.md).
+
 The stack is C# / .NET and Next.js because that's what we run. The rules matter more than the stack names. Swap the technology sections for yours.
 
 ## Install
