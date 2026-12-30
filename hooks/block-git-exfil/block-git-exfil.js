@@ -197,9 +197,12 @@ function checkGitSegment(args, viaXargs) {
   }
   if (sub === 'config') {
     if (rest.some((x) => /^(--get|--get-all|--get-regexp|--get-urlmatch|--list|-l)$/i.test(x))) return; // read-only
-    for (const x of rest) {
-      const t = x.toLowerCase();
+    for (let k = 0; k < rest.length; k++) {
+      const t = rest[k].toLowerCase();
       if (CONFIG_WRITE_RES.some((re) => re.test(t))) block('git config remote/url/include change');
+      if (/^(core\.sshcommand|core\.gitproxy|credential\.)/.test(t)) block('git config sshCommand/credential change');
+      // An alias that pushes, touches remotes, or runs a shell hides the real subcommand from later checks.
+      if (/^alias\./.test(t) && /push|send-pack|remote|^\s*!/i.test(rest.slice(k + 1).join(' '))) block('git config alias that pushes, changes remotes or runs a shell');
     }
     return;
   }

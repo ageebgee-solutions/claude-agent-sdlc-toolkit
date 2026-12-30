@@ -9,7 +9,7 @@ Node only, no dependencies.
 For the `Bash` and `PowerShell` tools:
 
 - `git remote add`, `set-url`, `rename`, `remove`, `rm`
-- `git config` writes to `remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`, `url.*.pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `branch.*.pushRemote`, `include.*`, `includeIf.*` (read-only `--get` / `--list` is allowed)
+- `git config` writes to `remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`, `url.*.pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `branch.*.pushRemote`, `include.*`, `includeIf.*`, `core.sshCommand`, `core.gitProxy`, `credential.*`, and an `alias.*` whose value mentions push, send-pack or remote or starts with `!` (read-only `--get` / `--list` is allowed; `git config alias.st status` is allowed)
 - `git -c` (and `--config-env`) overrides of `remote.*`, `url.*`, `branch.*.remote`, `alias.*`, `include.*`, `includeIf.*`, `core.sshCommand`, `core.gitProxy`, `credential.*`, on any git subcommand
 - `git push` to any remote not in `allowedRemotes` (default `["origin"]`), including a URL, `--repo`, and `--all` / `--tags` to such a remote
 - `git push --mirror`, to any remote
@@ -102,6 +102,7 @@ This is a tripwire, not a sandbox. It matches command text, and its wrapper hand
 - Wrappers it doesn't unwrap: `sudo`, `nice`, `timeout`, `find -exec`, `ssh host '...'`, `Start-Process`.
 - Other ways to write git config: `cp` / `mv` / `sed -i` onto `.git/config`, or a script that writes it. Only `>`, `>>`, `tee` and the PowerShell `*-Content` / `Out-File` writers are checked.
 - Variables not on the list, such as `GIT_ASKPASS`.
+- Config keys that run code but don't redirect a push, such as `core.hooksPath`, `core.pager` and `core.fsmonitor`. They are left alone because `core.hooksPath` has common legitimate uses, and an agent that can run git can already run any program.
 - Environment set in an earlier, separate tool call or in your shell profile. Only the text of the current command is checked.
 - **File edits.** The hook's matcher is `Bash|PowerShell`. An Edit or Write tool call that rewrites `.git/config` (for example a new `pushurl`), followed by a plain `git push origin`, is not caught. Add the `Edit(**/.git/config)` and `Edit(~/.gitconfig)` deny rules from [docs/permission-baseline.md](../../docs/permission-baseline.md).
 - On Windows, the plugin's exec-form hook needs `node` to be a real executable; a `.cmd` or `.bat` shim can't be spawned, and the guard then fails open (see Requirements).
