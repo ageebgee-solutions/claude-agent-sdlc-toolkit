@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Stable job name: this is the status check to require on main.
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Hook tests
+        run: node hooks/block-git-exfil/block-git-exfil.test.js
+
+      - name: Validate JSON files parse
+        run: |
+          node - <<'EOF_JS'
+          const fs = require('fs'), path = require('path');
+          const skip = new Set(['node_modules', '.git']);
+          let n = 0, bad = 0;
+          (function walk(d) {
+            for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+              if (skip.has(e.name)) continue;
+              const p = path.join(d, e.name);
+              if (e.isDirectory()) walk(p);
+              else if (e.name.endsWith('.json')) {
+                n++;
+                try { JSON.parse(fs.readFileSync(p, 'utf8')); }
+                catch (err) { bad++; console.error('INVALID JSON: ' + p + ': ' + err.message); }
+              }
+            }
+          })('.');
+          console.log('checked ' + n + ' JSON files, ' + bad + ' invalid');
+          process.exit(bad ? 1 : 0);
+          EOF_JS
+
+      - name: Check agent front matter
+        run: |
+          node - <<'EOF_JS'
+          const fs = require('fs');
+          const files = fs.readdirSync('agents').filter(f => f.endsWith('.md'));
+          let bad = 0;
+          for (const f of files) {
+            const txt = fs.readFileSync('agents/' + f, 'utf8').replace(/\r\n/g, '\n');
+            const m = txt.match(/^---\n([\s\S]*?)\n---\n/);
+            if (!m) { bad++; console.error(f + ': missing front matter'); continue; }
+            for (const key of ['name', 'description']) {
+              if (!new RegExp('^' + key + ':\\s*\\S', 'm').test(m[1])) {
+                bad++; console.error(f + ': front matter missing "' + key + '"');
+              }
+            }
+          }
+          console.log('checked ' + files.length + ' agent files, ' + bad + ' problems');
+          process.exit(bad || !files.length ? 1 : 0);
+          EOF_JS
+
+      # Runs only once the plugin manifest exists (plugin packaging PR).
+      - name: Validate plugin manifests
+        run: |
+          if [ ! -f .claude-plugin/plugin.json ]; then
+            echo "No .claude-plugin/plugin.json in this checkout; skipping plugin validation."
+            exit 0
+          fi
+          npm install -g @anthropic-ai/claude-code@2.1.358
+          claude plugin validate .claude-plugin/plugin.json --strict
+          if [ -f .claude-plugin/marketplace.json ]; then
+            claude plugin validate .claude-plugin/marketplace.json
+          fi
+
+  checks-windows:
+    name: checks-windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Hook tests
+        run: node hooks/block-git-exfil/block-git-exfil.test.js
