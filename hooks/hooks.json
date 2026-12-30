@@ -1,6 +1,18 @@
 {
-  "description": "block-git-exfil: blocks git remote tampering and pushes to remotes other than origin. See hooks/block-git-exfil/README.md.",
+  "description": "block-git-exfil: blocks git remote tampering and pushes to remotes other than origin; a SessionStart check warns when the guard cannot run. See hooks/block-git-exfil/README.md.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/block-git-exfil/session-check.js"],
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash|PowerShell",
