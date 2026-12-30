@@ -54,6 +54,31 @@ Prose rules are a backstop, not a control: also deny `git remote add`/`set-url` 
 
 ## Install
 
+There are two ways to install. The plugin is the quicker one; copying the files still works and is the way to go if you want to edit the roles for your stack.
+
+### As a Claude Code plugin
+
+In a Claude Code session:
+
+```
+/plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit
+/plugin install sdlc-toolkit@ageebgee-solutions
+```
+
+Or from your shell: `claude plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `claude plugin install sdlc-toolkit@ageebgee-solutions`.
+
+The plugin gives you:
+
+- Every role as a subagent named `sdlc-toolkit:<role>`, for example `sdlc-toolkit:qa-engineer`.
+- `/sdlc-toolkit:start-project <request>`, which starts the engineering manager workflow for a request in the session you're in.
+- The [block-git-exfil](hooks/block-git-exfil/README.md) hook, active in every session while the plugin is enabled. It needs `node` on your `PATH`. It allows pushes only to `origin`; to allow another remote, point `BLOCK_GIT_EXFIL_CONFIG` at your own copy of the config file.
+
+The playbooks ship inside the plugin, and the `start-project` skill tells the engineering manager where they are. A project can still keep its own `playbooks/` folder, which takes precedence. A role you copy into `.claude/agents/` with the same name also takes precedence over the plugin's.
+
+To try the plugin from a clone without installing it, run `claude --plugin-dir path/to/claude-agent-sdlc-toolkit`.
+
+### By copying the files
+
 Claude Code loads project subagents from `.claude/agents/`.
 
 ```bash
@@ -78,6 +103,8 @@ The two lead roles are meant to run in your main session. Start Claude Code from
 ```bash
 claude --agent engineering-manager
 ```
+
+With the plugin installed, use the scoped name, `claude --agent sdlc-toolkit:engineering-manager`, or start Claude Code normally and run `/sdlc-toolkit:start-project <request>`.
 
 Use `--agent orchestrator` instead if you'd rather have it pick the role for you. Then give it a request, for example:
 
