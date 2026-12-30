@@ -1,0 +1,16 @@
+{
+  "name": "ageebgee-solutions",
+  "owner": {
+    "name": "AgeeBgee Solutions, LLC",
+    "url": "https://github.com/ageebgee-solutions"
+  },
+  "description": "Open-source Claude Code plugins from AgeeBgee Solutions.",
+  "plugins": [
+    {
+      "name": "sdlc-toolkit",
+      "source": "./",
+      "description": "Engineering manager, engineers, QA, security reviewer and architect roles with hard release gates, plus a git-exfiltration guard hook.",
+      "category": "development"
+    }
+  ]
+}
