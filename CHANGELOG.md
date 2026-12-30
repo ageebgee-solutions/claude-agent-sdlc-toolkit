@@ -4,7 +4,7 @@ Release notes for each tagged version are on the [GitHub releases page](https://
 
 The plugin's `version` in `.claude-plugin/plugin.json` must match the release tag (`v0.7.0` means `"version": "0.7.0"`). Installed plugins only update when that string changes.
 
-## Unreleased (planned v0.7.0)
+## v0.7.0 - 2026-12-30
 
 ### Added
 
