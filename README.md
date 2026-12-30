@@ -54,6 +54,35 @@ Prose rules are a backstop, not a control: also deny `git remote add`/`set-url` 
 
 ## Install
 
+There are two ways to install. The plugin is the quicker one; copying the files still works and is the way to go if you want to edit the roles for your stack.
+
+### As a Claude Code plugin
+
+In a Claude Code session:
+
+```
+/plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit
+/plugin install gatehouse@ageebgee-solutions
+```
+
+Or from your shell: `claude plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `claude plugin install gatehouse@ageebgee-solutions`.
+
+That tracks the default branch. To pin a released version instead, add the tag: `/plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit#v0.7.0`. Release tags are protected and can't be moved.
+
+The plugin is named Gatehouse because the toolkit's core feature is its hard release gates; the repository keeps its name.
+
+The plugin gives you:
+
+- Every role as a subagent named `gatehouse:<role>`, for example `gatehouse:qa-engineer`.
+- `/gatehouse:start-project <request>`, which starts the engineering manager workflow for a request in the session you're in.
+- The [block-git-exfil](hooks/block-git-exfil/README.md) hook, active in every session while the plugin is enabled. It allows pushes only to `origin`; to allow another remote, point `BLOCK_GIT_EXFIL_CONFIG` at your own copy of the config file. It needs `node` on your `PATH`. **Without Node the guard fails open**: commands run unchecked. A check at session start warns you when that happens, and the hook README describes an opt-in fail-closed setting. Keep the deny rules in the [permission baseline](docs/permission-baseline.md) as the backstop either way. The hook is a tripwire, not a sandbox.
+
+The playbooks ship inside the plugin, and the `start-project` skill tells the engineering manager where they are. A project can still keep its own `playbooks/` folder, which takes precedence. A role you copy into `.claude/agents/` with the same name also takes precedence over the plugin's.
+
+To try the plugin from a clone without installing it, run `claude --plugin-dir path/to/claude-agent-sdlc-toolkit`.
+
+### By copying the files
+
 Claude Code loads project subagents from `.claude/agents/`.
 
 ```bash
@@ -78,6 +107,8 @@ The two lead roles are meant to run in your main session. Start Claude Code from
 ```bash
 claude --agent engineering-manager
 ```
+
+With the plugin installed, use the scoped name, `claude --agent gatehouse:engineering-manager`, or start Claude Code normally and run `/gatehouse:start-project <request>`.
 
 Use `--agent orchestrator` instead if you'd rather have it pick the role for you. Then give it a request, for example:
 

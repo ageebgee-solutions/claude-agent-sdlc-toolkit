@@ -1,0 +1,14 @@
+{
+  "name": "gatehouse",
+  "displayName": "Gatehouse",
+  "version": "0.7.0",
+  "description": "Engineering manager, engineers, QA, security reviewer and architect roles with hard release gates, plus a git-exfiltration guard hook.",
+  "author": {
+    "name": "AgeeBgee Solutions, LLC",
+    "url": "https://ageebgeesolutions.com"
+  },
+  "homepage": "https://github.com/ageebgee-solutions/claude-agent-sdlc-toolkit",
+  "repository": "https://github.com/ageebgee-solutions/claude-agent-sdlc-toolkit",
+  "license": "MIT",
+  "keywords": ["sdlc", "engineering-manager", "release-gates", "subagents", "security"]
+}
