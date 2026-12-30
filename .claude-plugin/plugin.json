@@ -1,6 +1,6 @@
 {
-  "name": "sdlc-toolkit",
-  "displayName": "Agent SDLC Toolkit",
+  "name": "gatehouse",
+  "displayName": "Gatehouse",
   "version": "0.7.0",
   "description": "Engineering manager, engineers, QA, security reviewer and architect roles with hard release gates, plus a git-exfiltration guard hook.",
   "author": {

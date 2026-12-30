@@ -62,15 +62,17 @@ In a Claude Code session:
 
 ```
 /plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit
-/plugin install sdlc-toolkit@ageebgee-solutions
+/plugin install gatehouse@ageebgee-solutions
 ```
 
-Or from your shell: `claude plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `claude plugin install sdlc-toolkit@ageebgee-solutions`.
+Or from your shell: `claude plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `claude plugin install gatehouse@ageebgee-solutions`.
+
+The plugin is named Gatehouse because the toolkit's core feature is its hard release gates; the repository keeps its name.
 
 The plugin gives you:
 
-- Every role as a subagent named `sdlc-toolkit:<role>`, for example `sdlc-toolkit:qa-engineer`.
-- `/sdlc-toolkit:start-project <request>`, which starts the engineering manager workflow for a request in the session you're in.
+- Every role as a subagent named `gatehouse:<role>`, for example `gatehouse:qa-engineer`.
+- `/gatehouse:start-project <request>`, which starts the engineering manager workflow for a request in the session you're in.
 - The [block-git-exfil](hooks/block-git-exfil/README.md) hook, active in every session while the plugin is enabled. It needs `node` on your `PATH`. It allows pushes only to `origin`; to allow another remote, point `BLOCK_GIT_EXFIL_CONFIG` at your own copy of the config file.
 
 The playbooks ship inside the plugin, and the `start-project` skill tells the engineering manager where they are. A project can still keep its own `playbooks/` folder, which takes precedence. A role you copy into `.claude/agents/` with the same name also takes precedence over the plugin's.
@@ -104,7 +106,7 @@ The two lead roles are meant to run in your main session. Start Claude Code from
 claude --agent engineering-manager
 ```
 
-With the plugin installed, use the scoped name, `claude --agent sdlc-toolkit:engineering-manager`, or start Claude Code normally and run `/sdlc-toolkit:start-project <request>`.
+With the plugin installed, use the scoped name, `claude --agent gatehouse:engineering-manager`, or start Claude Code normally and run `/gatehouse:start-project <request>`.
 
 Use `--agent orchestrator` instead if you'd rather have it pick the role for you. Then give it a request, for example:
 

@@ -19,7 +19,7 @@ If the request above is empty, ask the user one question: what should this proje
 ## How to work in plugin mode
 
 1. **Read first.** The project's own context file (`CLAUDE.md` or equivalent) in the working directory, then the request.
-2. **Roles are plugin subagents.** Dispatch engineers with their plugin-scoped names: `sdlc-toolkit:backend-engineer`, `sdlc-toolkit:frontend-engineer`, `sdlc-toolkit:qa-engineer`, `sdlc-toolkit:security-reviewer`, `sdlc-toolkit:architect`, `sdlc-toolkit:grafana-engineer`. If the project defines a role with the same name in `.claude/agents/`, the project's version wins for that bare name; say which one you used.
+2. **Roles are plugin subagents.** Dispatch engineers with their plugin-scoped names: `gatehouse:backend-engineer`, `gatehouse:frontend-engineer`, `gatehouse:qa-engineer`, `gatehouse:security-reviewer`, `gatehouse:architect`, `gatehouse:grafana-engineer`. If the project defines a role with the same name in `.claude/agents/`, the project's version wins for that bare name; say which one you used.
 3. **Playbooks live in the plugin, not the project.** The role files refer to `playbooks/...`. In plugin mode those files are at:
    - `${CLAUDE_PLUGIN_ROOT}/playbooks/bug-fix.md`
    - `${CLAUDE_PLUGIN_ROOT}/playbooks/decision-log.md`

@@ -8,8 +8,8 @@ The plugin's `version` in `.claude-plugin/plugin.json` must match the release ta
 
 ### Added
 
-- **Claude Code plugin.** The repository is now a plugin named `sdlc-toolkit` and a marketplace named `ageebgee-solutions`. Install with `/plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `/plugin install sdlc-toolkit@ageebgee-solutions`. Files: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`.
-- **`/sdlc-toolkit:start-project <request>`** (`skills/start-project/SKILL.md`): starts the engineering manager workflow in the current session, using the plugin-scoped role names and the playbooks bundled in the plugin.
+- **Claude Code plugin.** The repository is now a plugin named `gatehouse` and a marketplace named `ageebgee-solutions`. Install with `/plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit`, then `/plugin install gatehouse@ageebgee-solutions`. Files: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`.
+- **`/gatehouse:start-project <request>`** (`skills/start-project/SKILL.md`): starts the engineering manager workflow in the current session, using the plugin-scoped role names and the playbooks bundled in the plugin.
 - **`hooks/hooks.json`**: when the plugin is enabled, the existing `block-git-exfil` hook runs on every Bash and PowerShell tool call. It needs `node` on `PATH`.
 
 ### Unchanged

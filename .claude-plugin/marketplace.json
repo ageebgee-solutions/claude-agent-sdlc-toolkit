@@ -7,7 +7,7 @@
   "description": "Open-source Claude Code plugins from AgeeBgee Solutions.",
   "plugins": [
     {
-      "name": "sdlc-toolkit",
+      "name": "gatehouse",
       "source": "./",
       "description": "Engineering manager, engineers, QA, security reviewer and architect roles with hard release gates, plus a git-exfiltration guard hook.",
       "category": "development"
