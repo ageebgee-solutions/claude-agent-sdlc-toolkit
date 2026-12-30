@@ -23,7 +23,8 @@ Prose rules in a CLAUDE.md are a backstop. The control that holds is the client-
       "PowerShell(git push --all *)",
       "PowerShell(git push --mirror *)",
       "PowerShell(git push * --all*)",
-      "PowerShell(git push * --mirror*)"
+      "PowerShell(git push * --mirror*)",
+      "Edit(**/.git/config)"
     ],
     "ask": [
       "Bash(git push *)",
@@ -67,6 +68,7 @@ Never put secrets inline in an allow rule (a token in a command pattern is store
 - A user-level `ask` overrides a project-level `allow`, so a shared project file cannot silently loosen your personal settings.
 - `deny` on `git config *` also blocks reads and harmless writes such as `git config user.name`. Run those yourself, or narrow the rule.
 - Prefix matching can be bypassed: `git -C path remote add ...`, `git -c ...`, `git.exe`, chained commands, or a script that calls git do not match these patterns. Pair the rules with the [block-git-exfil hook](../hooks/block-git-exfil/README.md), which parses the command.
+- `Edit(**/.git/config)` stops Claude's file tools from rewriting a repo's git config (a new `pushurl` or `url.insteadOf`) and then running a plain `git push origin`. The block-git-exfil hook can't see that, because its matcher is `Bash|PowerShell` only. `Edit` rules cover Write and MultiEdit too; a `Write(path)` rule is accepted but never matches. Claude Code also treats `.git` as a protected path, but `bypassPermissions` mode skips that prompt; the deny rule still applies. Source: https://code.claude.com/docs/en/permissions | Checked: 2026-12-30
 - `ask` on `git push *` only helps if you read the prompt. Check the remote name every time.
 
 Validate the file after editing: it must be valid JSON, and test a denied command in a scratch repo.
