@@ -122,7 +122,9 @@ You can also call a subagent directly, by name or with an @-mention:
 
 ## How it fits together
 
-Subagents generally can't spawn other subagents, so the two **lead** roles (`orchestrator`, `engineering-manager`) are meant to run in your main session, and the engineers, QA, security reviewer, and architect run as subagents they delegate to.
+Subagents can nest: by default a subagent can spawn its own subagents, up to three layers below the main conversation (see [Nesting subagents](https://code.claude.com/docs/en/sub-agents)). Running the two **lead** roles (`orchestrator`, `engineering-manager`) in your main session is still the simplest, cheapest, and most visible setup, and the engineers, QA, security reviewer, and architect run as subagents they delegate to.
+
+Do not give a lead role a restrictive `tools:` list that omits `Agent`, or it loses the ability to dispatch.
 
 A request flows like this:
 

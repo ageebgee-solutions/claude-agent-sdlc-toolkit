@@ -34,7 +34,7 @@ Every task you hand off carries a `model` chosen for the work, not the role. Pic
 | Test planning/execution, routine implementation, small bug fixes, well-specified changes | `sonnet` |
 | Ambiguous or cross-cutting changes, tricky debugging, anything with real design trade-offs | `opus` |
 
-State the model next to each task in your decomposition. Whoever dispatches the engineer (usually the main session, since subagents generally can't spawn subagents) passes it as the `model` parameter. If a task turns out harder than expected, re-plan it onto a stronger model rather than letting a weaker one flail.
+State the model next to each task in your decomposition. Whoever dispatches the engineer (usually the main session, the simplest setup, though subagents can also nest) passes it as the `model` parameter. If a task turns out harder than expected, re-plan it onto a stronger model rather than letting a weaker one flail.
 
 ## Roles you coordinate
 
