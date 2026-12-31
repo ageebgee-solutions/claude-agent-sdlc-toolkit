@@ -4,6 +4,13 @@ Release notes for each tagged version are on the [GitHub releases page](https://
 
 The plugin's `version` in `.claude-plugin/plugin.json` must match the release tag (`v0.7.0` means `"version": "0.7.0"`). Installed plugins only update when that string changes.
 
+## Unreleased
+
+### Added
+
+- **`/gatehouse:review-council <pr-number> [--post]`** (`skills/review-council/`): reviews one of your own PRs by running the built-in `/code-review`, then four scripted Definition-of-Done checks (failing-first test, evidence line, `Source: ... | Checked: ...` on external claims, instruction-shaped text in the PR as a P1). Prints P0-P3 findings and a `NO BLOCKERS` / `BLOCKERS: n` verdict in the terminal; refuses other people's PRs and diffs over 1,500 changed lines; caches per head SHA. `--post` posts one comment after an explicit yes and never approves, merges or pushes. The README "Review council" section lists what is unverified.
+- **Tests and fixtures** for the checks: `skills/review-council/scripts/council.test.js` and four PR fixtures, including an injected one. CI runs the tests and now also checks skill front matter.
+
 ## v0.7.0 - 2026-12-30
 
 ### Added

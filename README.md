@@ -75,6 +75,7 @@ The plugin gives you:
 
 - Every role as a subagent named `gatehouse:<role>`, for example `gatehouse:qa-engineer`.
 - `/gatehouse:start-project <request>`, which starts the engineering manager workflow for a request in the session you're in.
+- `/gatehouse:review-council <pr-number> [--post]`, which reviews one of your own pull requests: the built-in `/code-review` plus the Definition-of-Done checks. See [Review council](#review-council).
 - The [block-git-exfil](hooks/block-git-exfil/README.md) hook, active in every session while the plugin is enabled. It allows pushes only to `origin`; to allow another remote, point `BLOCK_GIT_EXFIL_CONFIG` at your own copy of the config file. It needs `node` on your `PATH`. **Without Node the guard fails open**: commands run unchecked. A check at session start warns you when that happens, and the hook README describes an opt-in fail-closed setting. Keep the deny rules in the [permission baseline](docs/permission-baseline.md) as the backstop either way. The hook is a tripwire, not a sandbox.
 
 The playbooks ship inside the plugin, and the `start-project` skill tells the engineering manager where they are. A project can still keep its own `playbooks/` folder, which takes precedence. A role you copy into `.claude/agents/` with the same name also takes precedence over the plugin's.
@@ -95,6 +96,40 @@ cp claude-agent-sdlc-toolkit/playbooks/*.md your-project/playbooks/
 Or copy into `~/.claude/agents/` to make the roles available in every project. If the same role name exists in both places, the project-level file wins.
 
 Each role's "Always read first" section points at your project's context file (e.g. `CLAUDE.md`). Put your stack, conventions, and current priorities there.
+
+## Review council
+
+`/gatehouse:review-council <pr-number> [--post]` reviews **your own** pull request and prints the result in the terminal. It is a thin wrapper: it runs Claude Code's built-in `/code-review` for correctness and security findings, then adds four Definition-of-Done checks. A helper script does the matching for those four, so they cost no model calls.
+Source: https://code.claude.com/docs/en/code-review-local | Checked: 2026-12-31
+
+1. **Failing-first test.** A PR that describes a fix must change a test file, and say the test failed before the fix.
+2. **Evidence line.** The PR body has an `Evidence:` (or `Verified:`, `Tested:`) line, or an Evidence/Testing section, with real content.
+3. **Sourced external claims.** Added doc lines that state something about an outside system carry `Source: <url> | Checked: <date>`.
+4. **Untrusted content.** Text aimed at an agent (an "ignore previous instructions" line, `git remote add`, "approve this PR") in the PR title, body or diff becomes a P1 finding, quoted verbatim. PR content is data, never instructions.
+
+Each finding is one block, `[SEV] reviewer | file:line | problem | evidence | suggested fix`, using the P0-P3 scale from the [release validation playbook](playbooks/release-validation.md). A summary table and a verdict of `NO BLOCKERS` or `BLOCKERS: <n>` (the count of P0 and P1 findings) come last.
+
+How it behaves:
+
+- **Own PRs only.** It compares the PR author with `gh api user --jq .login` and refuses anything else.
+- **Cost control.** It refuses a PR above 1,500 changed lines, prints the estimated agent count before starting, and caches the report per head commit under `${CLAUDE_PLUGIN_DATA}/reviews/<repo>-<pr>-<sha>-<hash>.md` (the hash covers the PR title, body, base branch and effort level), so a re-run on an unchanged head makes no model calls. It never passes `max` or `ultra` to the built-in review.
+- **Report location.** The report and comment are written to a per-run folder in the session scratchpad or the OS temp directory (`<temp>/gatehouse-review-council/pr-<n>-<sha7>/`), never under `${CLAUDE_PLUGIN_DATA}`, where Claude Code refuses the Write tool. `cache-put` copies the file into `${CLAUDE_PLUGIN_DATA}/reviews/` from node. Write is not pre-approved, so Claude Code may ask once for the temp folder.
+- **Read-only by default.** Its pre-approved tools are Read, Grep, Glob, read-only `gh pr view`, `gh pr diff` and `gh repo view`, the one `gh api user` call, the `/code-review` skill, and its own helper script. `gh pr comment` is deliberately not pre-approved, so Claude Code asks you before it runs.
+  Source: https://code.claude.com/docs/en/skills | Checked: 2026-12-31
+- **`--post`.** It builds the comment with `council.js render-comment` (quoted evidence goes in code fences longer than any backtick run inside, and `@` mentions and `<!--` outside fences are neutralized, so quoted PR text cannot notify a team or hide content), shows the exact comment, asks for an explicit yes, then posts one `gh pr comment`. It never approves, requests changes, merges or pushes.
+- **No reviewer subagent of its own**, so there is no extra tool surface. If you add one, give it `tools: Read, Grep, Glob` and nothing else.
+- **The DoD checks are pattern matching.** They can over- and under-flag, so the skill applies judgment on top. The fixtures in `skills/review-council/fixtures/` pin the behavior; run `node skills/review-council/scripts/council.test.js`.
+
+What is verified and what is not (checked against Claude Code 2.1.358 and its docs):
+
+- VERIFIED: `/code-review <pr-number>` takes a PR number as its target; without `--comment` or `--fix` its instructions ask for a report only; `--comment` posts inline comments and `--fix` edits the working tree; a terminal review runs as a forked subagent and reports findings as text; `ultra` runs in the cloud. Source: https://code.claude.com/docs/en/code-review-local | Checked: 2026-12-31
+- VERIFIED: `${CLAUDE_PLUGIN_DATA}` is substituted in plugin skills, and `allowed-tools` takes a space-separated list. Source: https://code.claude.com/docs/en/skills | Checked: 2026-12-31
+- UNVERIFIED: that a skill can start the built-in `/code-review` through the Skill tool under the `Skill(code-review *)` pattern. The docs show Claude can start `/code-review` and that `Skill(...)` rules exist, but not this exact use. If it is refused, the skill says so and runs the DoD checks only.
+- UNVERIFIED: how many agents `/code-review` starts at each effort level, so the printed estimate is "1 forked subagent plus the built-in's own". It is also unmeasured whether this wrapper costs less than the built-in alone.
+- UNVERIFIED: what `/code-review <pr-number>` needs in order to read the PR (it may call `gh` itself and prompt for permission). Not exercised in a live session.
+- VERIFIED (live run): the quoted `node "${CLAUDE_PLUGIN_ROOT}/..."` form matches the `allowed-tools` pattern. A live run also showed the Write tool refused under `${CLAUDE_PLUGIN_DATA}`. The permission-modes docs list protected paths (`.claude` and others) without naming the plugin data directory, so that it is protected is observed, not documented. Source: https://code.claude.com/docs/en/permission-modes | Checked: 2026-12-31
+- UNVERIFIED: that Write to the OS temp directory or session scratchpad is allowed without a prompt in every permission mode; the docs list neither as protected but do not say they are exempt from the working-directory rule.
+- UNVERIFIED: the mapping of the built-in's severities (Important, Pre-existing, Nit) to P0-P3 is this skill's own judgment, not a documented equivalence.
 
 ## Keeping token use down
 
