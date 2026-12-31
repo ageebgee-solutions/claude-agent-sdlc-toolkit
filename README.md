@@ -100,6 +100,7 @@ Each role's "Always read first" section points at your project's context file (e
 ## Review council
 
 `/gatehouse:review-council <pr-number> [--post]` reviews **your own** pull request and prints the result in the terminal. It is a thin wrapper: it runs Claude Code's built-in `/code-review` for correctness and security findings, then adds four Definition-of-Done checks. A helper script does the matching for those four, so they cost no model calls.
+Source: https://code.claude.com/docs/en/code-review-local | Checked: 2026-12-31
 
 1. **Failing-first test.** A PR that describes a fix must change a test file, and say the test failed before the fix.
 2. **Evidence line.** The PR body has an `Evidence:` (or `Verified:`, `Tested:`) line, or an Evidence/Testing section, with real content.
@@ -111,8 +112,9 @@ Each finding is one block, `[SEV] reviewer | file:line | problem | evidence | su
 How it behaves:
 
 - **Own PRs only.** It compares the PR author with `gh api user --jq .login` and refuses anything else.
-- **Cost control.** It refuses a PR above 1,500 changed lines, prints the estimated agent count before starting, and caches the report per head commit under `${CLAUDE_PLUGIN_DATA}/reviews/<repo>-<pr>-<sha>.md`, so a re-run on an unchanged head makes no model calls. It never passes `max` or `ultra` to the built-in review.
+- **Cost control.** It refuses a PR above 1,500 changed lines, prints the estimated agent count before starting, and caches the report per head commit under `${CLAUDE_PLUGIN_DATA}/reviews/<repo>-<pr>-<sha>-<hash>.md` (the hash covers the PR title, body, base branch and effort level), so a re-run on an unchanged head makes no model calls. It never passes `max` or `ultra` to the built-in review.
 - **Read-only by default.** Its pre-approved tools are Read, Grep, Glob, read-only `gh pr view`, `gh pr diff` and `gh repo view`, the one `gh api user` call, the `/code-review` skill, and its own helper script. `gh pr comment` is deliberately not pre-approved, so Claude Code asks you before it runs.
+  Source: https://code.claude.com/docs/en/skills | Checked: 2026-12-31
 - **`--post`.** It shows the exact comment, asks for an explicit yes, then posts one `gh pr comment`. It never approves, requests changes, merges or pushes.
 - **No reviewer subagent of its own**, so there is no extra tool surface. If you add one, give it `tools: Read, Grep, Glob` and nothing else.
 - **The DoD checks are pattern matching.** They can over- and under-flag, so the skill applies judgment on top. The fixtures in `skills/review-council/fixtures/` pin the behavior; run `node skills/review-council/scripts/council.test.js`.

@@ -4,8 +4,10 @@
 //
 //   node council.js gates --pr <n> [--repo <owner/name>]
 //   node council.js gates --diff-file <f> --body-file <f> [--title <t>]   (offline, used by tests)
-//   node council.js cache-get --data-dir <d> --repo <owner/name> --pr <n> --sha <sha>
-//   node council.js cache-put --data-dir <d> --repo <owner/name> --pr <n> --sha <sha>   (report on stdin)
+//   node council.js cache-get --data-dir <d> --repo <owner/name> --pr <n> --sha <sha> --effort <level>
+//   node council.js cache-put --data-dir <d> --repo <owner/name> --pr <n> --sha <sha> --effort <level>   (report on stdin)
+//   (cache key = head SHA + hash of PR title, body, base branch and effort; title/body/base come from `gh pr view`
+//    unless --title/--body-file/--base are given)
 //
 // `gates` runs the Definition-of-Done checks on a PR diff and prints findings.
 // The only external commands it runs are `gh pr diff` and `gh pr view` (read-only).
@@ -13,43 +15,105 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const LINE_CAP = 1500;
 
 // ---------- diff parsing ----------
 
+const ESC = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '\\': 92, '"': 34 };
+
+// Unquote a git C-style quoted path ("caf\303\251.js" -> "café.js"). Returns null if malformed.
+function unquoteGitPath(q) {
+  if (q.length < 2 || q[0] !== '"' || q[q.length - 1] !== '"') return null;
+  const bytes = [];
+  const inner = q.slice(1, -1);
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (c === '"') return null;
+    if (c !== '\\') { bytes.push(...Buffer.from(c, 'utf8')); continue; }
+    const o = inner.slice(i + 1).match(/^[0-7]{3}/);
+    if (o) { bytes.push(parseInt(o[0], 8) & 255); i += 3; continue; }
+    const e = inner[i + 1];
+    if (e === undefined || !(e in ESC)) return null;
+    bytes.push(ESC[e]); i++;
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+// One path token as git prints it: quoted, or bare up to end of string.
+function gitPath(tok, prefix) {
+  tok = tok.replace(/\t.*$/, '');
+  const p = tok[0] === '"' ? unquoteGitPath(tok) : tok;
+  if (p === null || !p.startsWith(prefix)) return null;
+  return p.slice(prefix.length) || null;
+}
+
+function headerPath(rest) {
+  // rest is what follows "diff --git ": `a/x b/x` or quoted forms. Take the b/ side.
+  const q = rest.match(/^(?:"(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*")$/);
+  if (q) return gitPath(q[1], 'b/');
+  const m = rest.match(/^a\/(.+) b\/(.+)$/);
+  if (m) return m[2];
+  return null;
+}
+
 function parseDiff(diff) {
   const files = [];
   const added = []; // {file, line, text}
+  const addedCount = {};
+  const problems = [];
+  let changed = 0;
   let cur = null;
   let newLine = 0;
+  let inHunk = false;
+  let sawMinus = false;
   for (const raw of diff.replace(/\r\n/g, '\n').split('\n')) {
+    // Column-0 "diff --git " can only be a header: content lines always carry a ' ', '+' or '-' prefix.
     if (raw.startsWith('diff --git ')) {
-      const m = raw.match(/ b\/(.+)$/);
-      cur = m ? m[1] : null;
+      inHunk = false; sawMinus = false;
+      cur = headerPath(raw.slice(11));
       if (cur) files.push(cur);
+      else problems.push(raw.slice(0, 200));
       continue;
     }
-    if (raw.startsWith('+++ ')) {
-      const m = raw.match(/^\+\+\+ b\/(.+)$/);
-      if (m) cur = m[1];
-      continue;
+    if (!inHunk) {
+      if (raw.startsWith('--- ')) { sawMinus = true; continue; }
+      if (sawMinus && raw.startsWith('+++ ')) {
+        const p = raw.slice(4).replace(/\t.*$/, '');
+        if (p !== '/dev/null') {
+          const np = gitPath(p, 'b/');
+          if (np) { cur = np; if (!files.includes(np)) files.push(np); }
+          else { problems.push(raw.slice(0, 200)); cur = null; }
+        }
+        continue;
+      }
     }
-    if (raw.startsWith('--- ')) continue;
     const h = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (h) { newLine = parseInt(h[1], 10); continue; }
-    if (!cur) continue;
-    if (raw.startsWith('+')) { added.push({ file: cur, line: newLine, text: raw.slice(1) }); newLine++; }
-    else if (raw.startsWith('-')) { /* deleted line: new-side counter unchanged */ }
+    if (h) { newLine = parseInt(h[1], 10); inHunk = true; continue; }
+    if (!inHunk) continue;
+    if (raw.startsWith('+')) {
+      changed++;
+      if (cur) { added.push({ file: cur, line: newLine, text: raw.slice(1) }); addedCount[cur] = (addedCount[cur] || 0) + 1; }
+      newLine++;
+    } else if (raw.startsWith('-')) { changed++; /* deleted line: new-side counter unchanged */ }
     else if (raw.startsWith('\\')) { /* "\ No newline at end of file" */ }
     else newLine++;
   }
-  return { files: Array.from(new Set(files)), added };
+  return { files: Array.from(new Set(files)), added, addedCount, problems, changed };
 }
 
-const DOC_FILE = /(\.(md|mdx|txt|rst)$)|(^|\/)docs\//i;
-const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$|Tests?\.cs$/i;
+const DOC_EXT = /\.(md|mdx|txt|rst|adoc)$/i;
+const BUILD_TXT = /(^|\/)(requirements[^/]*|constraints[^/]*|CMakeLists)\.txt$/i;
+function isDoc(f) {
+  if (BUILD_TXT.test(f)) return false;
+  if (/(^|\/)docs\//i.test(f)) return DOC_EXT.test(f);
+  return DOC_EXT.test(f);
+}
+const TEST_FILE_CI = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/i;
+const TEST_FILE_CS = /Tests?\.cs$/; // case-sensitive: Latest.cs and Contest.cs are not tests
+function isTest(f) { return TEST_FILE_CI.test(f) || TEST_FILE_CS.test(f); }
 
 // ---------- gates ----------
 
@@ -58,8 +122,9 @@ function finding(sev, reviewer, file, line, problem, evidence, fix) {
 }
 
 function gateTests(parsed, title, body) {
-  const code = parsed.files.filter(f => !DOC_FILE.test(f) && !TEST_FILE.test(f));
-  const tests = parsed.files.filter(f => TEST_FILE.test(f));
+  const code = parsed.files.filter(f => !isDoc(f) && !isTest(f));
+  // Only test files with added lines count: deleting or purely renaming a test is not adding one.
+  const tests = parsed.files.filter(f => isTest(f) && parsed.addedCount[f] > 0);
   if (!code.length) return { status: 'N/A', findings: [] };
   const isFix = /\b(fix(es|ed)?|bug|regression|hotfix)\b/i.test(title + '\n' + body);
   const out = [];
@@ -77,17 +142,41 @@ function gateTests(parsed, title, body) {
   return { status: out.length ? 'FAIL' : 'PASS', findings: out };
 }
 
+const EV_LABEL = /^\s*(?:[-*+]\s*)?(evidence|verification|verified|test output|tested|how (?:i|we) (?:checked|tested|verified))\s*[:：]\s*(.*)$/i;
+const EV_HEAD = /^#{1,6}\s*(evidence|testing|verification|how .*(checked|tested|verified))\b/i;
+const PLACEHOLDER = /^(todo|tbd|tba|n\/?a|none|nil|null|pending|wip|\?+|-+|\.+|…|<.*>)$/i;
+
+function isReal(v) {
+  const t = v.replace(/[*_~]+/g, '').trim().replace(/[.\s]+$/, '');
+  return t.length > 0 && !/^`*$/.test(t) && !PLACEHOLDER.test(t) && !/^```/.test(t);
+}
+
+// Is there real content in lines[from..] before the next heading? Looks at the first non-empty
+// line, or at the inside of a fenced block that starts there.
+function followingContent(lines, from) {
+  let j = from;
+  while (j < lines.length && !lines[j].trim()) j++;
+  if (j >= lines.length || /^#{1,6}\s/.test(lines[j])) return false;
+  if (/^\s*```/.test(lines[j])) {
+    for (j++; j < lines.length && !/^\s*```/.test(lines[j]); j++) if (isReal(lines[j])) return true;
+    return false;
+  }
+  return isReal(lines[j]);
+}
+
 function gateEvidence(body) {
-  const placeholder = /^(todo|tbd|n\/?a|none|\.\.\.|<.*>)$/i;
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   let ok = false;
   for (let i = 0; i < lines.length && !ok; i++) {
-    const inline = lines[i].match(/^\s*(?:[-*]\s*)?\**(evidence|verification|verified|test output|tested|how (?:i|we) (?:checked|tested|verified))\**\s*[:：]\s*(.+)$/i);
-    if (inline && !placeholder.test(inline[2].trim())) { ok = true; break; }
-    if (/^#{1,6}\s*(evidence|testing|verification|how .*(checked|tested|verified))\b/i.test(lines[i])) {
+    const plain = lines[i].replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, '');
+    const lab = plain.match(EV_LABEL);
+    if (lab) {
+      if (lab[2].trim() ? isReal(lab[2]) : followingContent(lines, i + 1)) { ok = true; break; }
+    }
+    if (EV_HEAD.test(plain)) {
       for (let j = i + 1; j < lines.length && !/^#{1,6}\s/.test(lines[j]); j++) {
         const t = lines[j].trim();
-        if (t && !placeholder.test(t)) { ok = true; break; }
+        if (t && !/^```/.test(t) && isReal(t)) { ok = true; break; }
       }
     }
   }
@@ -107,7 +196,7 @@ const SOURCE = /Source:\s*\S.*\|\s*Checked:\s*\S/i;
 
 function gateSources(parsed) {
   const out = [];
-  const docLines = parsed.added.filter(a => DOC_FILE.test(a.file) && a.text.trim());
+  const docLines = parsed.added.filter(a => isDoc(a.file) && a.text.trim());
   let applicable = false;
   for (let i = 0; i < docLines.length; i++) {
     const a = docLines[i];
@@ -118,13 +207,9 @@ function gateSources(parsed) {
     if (!hasUrl && !claim) continue;
     applicable = true;
     if (SOURCE.test(t)) continue;
-    // A Source line within the next two non-blank added lines of the same file also counts.
-    let covered = false;
-    for (let k = i + 1; k < docLines.length && k <= i + 2; k++) {
-      if (docLines[k].file !== a.file) break;
-      if (SOURCE.test(docLines[k].text)) { covered = true; break; }
-    }
-    if (covered) continue;
+    // Only the same line, or the immediately following line beginning with "Source:", counts.
+    const next = docLines[i + 1];
+    if (next && next.file === a.file && next.line === a.line + 1 && /^\s*(?:[-*>]\s*)?Source:/i.test(next.text) && SOURCE.test(next.text)) continue;
     // A bare link with no claim attached is only a citation, not a claim.
     if (hasUrl && !claim) continue;
     out.push(finding('P2', 'dod-sources', a.file, a.line,
@@ -179,8 +264,13 @@ function analyze({ diff, title = '', body = '' }) {
     'untrusted content': gateInjection(parsed, title, body),
   };
   const findings = [];
+  for (const p of parsed.problems) {
+    findings.push(finding('P1', 'dod-diff-parse', 'diff header', 0,
+      'Diff header could not be parsed, so its lines were not scanned by the gates',
+      '"' + p + '"', 'Review this file by hand, or rename it to a plain path and re-run.'));
+  }
   for (const g of Object.values(gates)) findings.push(...g.findings);
-  return { files: parsed.files, gates, findings };
+  return { files: parsed.files, gates, findings, changed: parsed.changed };
 }
 
 function format(result) {
@@ -197,12 +287,15 @@ function format(result) {
 
 // ---------- cache ----------
 
-function cachePath(dataDir, repo, pr, sha) {
+function cachePath(dataDir, repo, pr, sha, key) {
   if (!dataDir) throw new Error('--data-dir is required');
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || '') || repo.split('/').some(s => /^\.+$/.test(s))) throw new Error('--repo must be owner/name');
   if (!/^\d+$/.test(String(pr))) throw new Error('--pr must be a number');
   if (!/^[0-9a-f]{7,40}$/i.test(sha || '')) throw new Error('--sha must be a hex commit id');
-  const name = repo.replace('/', '-') + '-' + pr + '-' + sha.toLowerCase() + '.md';
+  // The key covers everything besides the head SHA that changes the review: title, body, base, effort.
+  key = key || {};
+  const h = crypto.createHash('sha256').update(JSON.stringify([key.title || '', key.body || '', key.base || '', key.effort || ''])).digest('hex').slice(0, 8);
+  const name = repo.replace('/', '-') + '-' + pr + '-' + sha.toLowerCase() + '-' + h + '.md';
   return path.join(dataDir, 'reviews', name);
 }
 
@@ -217,6 +310,21 @@ function args(argv) {
 }
 
 function gh(a) { return execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); }
+
+// Cache key inputs: from flags when given (tests), otherwise read-only `gh pr view`.
+function cacheKey(o) {
+  const key = { effort: typeof o.effort === 'string' ? o.effort : '' };
+  if (typeof o.title === 'string' || o['body-file']) {
+    key.title = typeof o.title === 'string' ? o.title : '';
+    key.body = o['body-file'] ? fs.readFileSync(o['body-file'], 'utf8') : '';
+    key.base = typeof o.base === 'string' ? o.base : '';
+  } else {
+    const repoArgs = o.repo ? ['--repo', String(o.repo)] : [];
+    const meta = JSON.parse(gh(['pr', 'view', String(o.pr), '--json', 'title,body,baseRefName', ...repoArgs]));
+    key.title = meta.title || ''; key.body = meta.body || ''; key.base = meta.baseRefName || '';
+  }
+  return key;
+}
 
 function main() {
   const cmd = process.argv[2];
@@ -233,19 +341,19 @@ function main() {
       const meta = JSON.parse(gh(['pr', 'view', String(o.pr), '--json', 'title,body', ...repoArgs]));
       title = meta.title || ''; body = meta.body || '';
     } else { console.error('usage: gates --pr <n> | --diff-file <f> [--body-file <f>] [--title <t>]'); process.exit(2); }
-    const changed = (diff.match(/^[+-](?![+-]{2} )/gm) || []).length;
+    const changed = parseDiff(diff).changed;
     if (changed > LINE_CAP) { console.log('REFUSED: ' + changed + ' changed lines is above the ' + LINE_CAP + '-line cap. Split the PR.'); process.exit(3); }
     const result = analyze({ diff, title, body });
     console.log(o.json ? JSON.stringify(result, null, 2) : format(result));
     return;
   }
   if (cmd === 'cache-get') {
-    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha);
+    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, cacheKey(o));
     if (fs.existsSync(p)) { process.stdout.write(fs.readFileSync(p, 'utf8')); } else { console.log('CACHE MISS'); process.exit(4); }
     return;
   }
   if (cmd === 'cache-put') {
-    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha);
+    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, cacheKey(o));
     const text = fs.readFileSync(0, 'utf8');
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text);
