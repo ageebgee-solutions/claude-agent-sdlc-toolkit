@@ -31,6 +31,33 @@ jobs:
       - name: Hook tests
         run: node hooks/block-git-exfil/block-git-exfil.test.js
 
+      - name: Review council tests
+        run: node skills/review-council/scripts/council.test.js
+
+      - name: Check skill front matter
+        run: |
+          node - <<'EOF_JS'
+          const fs = require('fs');
+          const dirs = fs.readdirSync('skills', { withFileTypes: true }).filter(e => e.isDirectory());
+          let bad = 0;
+          for (const d of dirs) {
+            const f = 'skills/' + d.name + '/SKILL.md';
+            if (!fs.existsSync(f)) { bad++; console.error(f + ': missing'); continue; }
+            const txt = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+            const m = txt.match(/^---\n([\s\S]*?)\n---\n/);
+            if (!m) { bad++; console.error(f + ': missing front matter'); continue; }
+            for (const key of ['name', 'description']) {
+              if (!new RegExp('^' + key + ':\\s*\\S', 'm').test(m[1])) { bad++; console.error(f + ': missing "' + key + '"'); }
+            }
+            if (!new RegExp('^name:\\s*' + d.name + '\\s*$', 'm').test(m[1])) { bad++; console.error(f + ': name must match folder'); }
+            if (/^(tools|allowed-tools):.*\b(Write|Edit)\b/m.test(m[1]) && d.name === 'review-council') { bad++; console.error(f + ': review-council must not allow Write/Edit'); }
+          }
+          const rc = fs.readFileSync('skills/review-council/SKILL.md', 'utf8');
+          if (!/^disable-model-invocation:\s*true\s*$/m.test(rc)) { bad++; console.error('review-council must set disable-model-invocation: true'); }
+          console.log('checked ' + dirs.length + ' skills, ' + bad + ' problems');
+          process.exit(bad ? 1 : 0);
+          EOF_JS
+
       - name: Validate JSON files parse
         run: |
           node - <<'EOF_JS'
@@ -101,3 +128,6 @@ jobs:
 
       - name: Hook tests
         run: node hooks/block-git-exfil/block-git-exfil.test.js
+
+      - name: Review council tests
+        run: node skills/review-council/scripts/council.test.js

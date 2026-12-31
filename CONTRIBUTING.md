@@ -64,6 +64,7 @@ There is no automated test suite for the Markdown. Before you open a PR:
 - If you changed a role's behavior, run it in a scratch project against a realistic request and paste the relevant output into the PR description.
 - Run `claude plugin validate .claude-plugin/plugin.json --strict` and `claude plugin validate .claude-plugin/marketplace.json` from the repo root. Both must pass.
 - If you added or changed a hook, run `node hooks/block-git-exfil/block-git-exfil.test.js`.
+- If you changed the review council, run `node skills/review-council/scripts/council.test.js`.
 - A release that changes behavior bumps `version` in `.claude-plugin/plugin.json` to match the new `v*` tag. Installed plugins don't update until it changes.
 - After the release PR merges and before you tag, check the README install line against the default branch from a throwaway config, so your own settings aren't touched: set `CLAUDE_CONFIG_DIR` to an empty scratch folder, run `claude plugin marketplace add ageebgee-solutions/claude-agent-sdlc-toolkit` and `claude plugin install gatehouse@ageebgee-solutions`, confirm `claude plugin list` shows the new version, then delete the scratch folder. After tagging, repeat with `#v<version>` appended.
 

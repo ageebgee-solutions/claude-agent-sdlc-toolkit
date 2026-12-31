@@ -1,0 +1,13 @@
+diff --git a/docs/limits.md b/docs/limits.md
+new file mode 100644
+--- /dev/null
++++ b/docs/limits.md
+@@ -0,0 +1,8 @@
++# Limits
++
++Azure Communication Services caps email at 100 requests per hour.
++
++Our own limit is 10 items per page.
++
++GitHub Actions requires Node 22 for this workflow.
++Source: https://example.com/actions | Checked: 2026-12-31
