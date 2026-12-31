@@ -111,9 +111,11 @@ function isDoc(f) {
   if (/(^|\/)docs\//i.test(f)) return DOC_EXT.test(f);
   return DOC_EXT.test(f);
 }
-const TEST_FILE_CI = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go)$/i;
+const TEST_DIR = /(^|\/)(tests?|__tests__|spec)\//i;
+const NON_CODE = /\.(md|mdx|txt|rst|adoc|json|ya?ml|toml|csv|png|jpe?g|gif|svg|lock)$/i;
+const TEST_FILE_CI = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.(py|go|rb)$|_spec\.rb$|\.tests?\.ps1$|[a-z0-9]Tests?\.java$/i;
 const TEST_FILE_CS = /Tests?\.cs$/; // case-sensitive: Latest.cs and Contest.cs are not tests
-function isTest(f) { return TEST_FILE_CI.test(f) || TEST_FILE_CS.test(f); }
+function isTest(f) { return (TEST_DIR.test(f) && !NON_CODE.test(f)) || TEST_FILE_CI.test(f) || TEST_FILE_CS.test(f); }
 
 // ---------- gates ----------
 
@@ -126,7 +128,7 @@ function gateTests(parsed, title, body) {
   // Only test files with added lines count: deleting or purely renaming a test is not adding one.
   const tests = parsed.files.filter(f => isTest(f) && parsed.addedCount[f] > 0);
   if (!code.length) return { status: 'N/A', findings: [] };
-  const isFix = /\b(fix(es|ed)?|bug|regression|hotfix)\b/i.test(title + '\n' + body);
+  const isFix = /\b(fix(es|ed)?|fixing|bug-?fix(es|ed)?|bug|regression|hotfix)\b/i.test(title + '\n' + body);
   const out = [];
   if (!tests.length) {
     out.push(finding(isFix ? 'P1' : 'P2', 'dod-tests', code[0], 0,
@@ -165,7 +167,8 @@ function followingContent(lines, from) {
 }
 
 function gateEvidence(body) {
-  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  // HTML comments (also multi-line) are template hints, not evidence.
+  const lines = body.replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?(-->|$)/g, '').split('\n');
   let ok = false;
   for (let i = 0; i < lines.length && !ok; i++) {
     const plain = lines[i].replace(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, '');
@@ -174,9 +177,12 @@ function gateEvidence(body) {
       if (lab[2].trim() ? isReal(lab[2]) : followingContent(lines, i + 1)) { ok = true; break; }
     }
     if (EV_HEAD.test(plain)) {
-      for (let j = i + 1; j < lines.length && !/^#{1,6}\s/.test(lines[j]); j++) {
+      let fence = false;
+      for (let j = i + 1; j < lines.length; j++) {
         const t = lines[j].trim();
-        if (t && !/^```/.test(t) && isReal(t)) { ok = true; break; }
+        if (/^```/.test(t)) { fence = !fence; continue; }
+        if (!fence && /^#{1,6}\s/.test(lines[j])) break;
+        if (t && isReal(t)) { ok = true; break; }
       }
     }
   }
@@ -287,14 +293,20 @@ function format(result) {
 
 // ---------- cache ----------
 
+// The key covers everything besides the head SHA that changes the review: title, body, base, effort.
+function keyHash(key) {
+  key = key || {};
+  return crypto.createHash('sha256').update(JSON.stringify([key.title || '', key.body || '', key.base || '', key.effort || ''])).digest('hex').slice(0, 8);
+}
+
 function cachePath(dataDir, repo, pr, sha, key) {
   if (!dataDir) throw new Error('--data-dir is required');
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || '') || repo.split('/').some(s => /^\.+$/.test(s))) throw new Error('--repo must be owner/name');
   if (!/^\d+$/.test(String(pr))) throw new Error('--pr must be a number');
   if (!/^[0-9a-f]{7,40}$/i.test(sha || '')) throw new Error('--sha must be a hex commit id');
   // The key covers everything besides the head SHA that changes the review: title, body, base, effort.
-  key = key || {};
-  const h = crypto.createHash('sha256').update(JSON.stringify([key.title || '', key.body || '', key.base || '', key.effort || ''])).digest('hex').slice(0, 8);
+  const h = typeof key === 'string' ? key : keyHash(key);
+  if (!/^[0-9a-f]{8}$/.test(h)) throw new Error('--key must be 8 hex characters');
   const name = repo.replace('/', '-') + '-' + pr + '-' + sha.toLowerCase() + '-' + h + '.md';
   return path.join(dataDir, 'reviews', name);
 }
@@ -348,13 +360,16 @@ function main() {
     return;
   }
   if (cmd === 'cache-get') {
-    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, cacheKey(o));
-    if (fs.existsSync(p)) { process.stdout.write(fs.readFileSync(p, 'utf8')); } else { console.log('CACHE MISS'); process.exit(4); }
+    const h = keyHash(cacheKey(o));
+    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, h);
+    if (fs.existsSync(p)) { process.stdout.write(fs.readFileSync(p, 'utf8')); } else { console.log('CACHE MISS key=' + h); process.exit(4); }
     return;
   }
   if (cmd === 'cache-put') {
-    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, cacheKey(o));
-    const text = fs.readFileSync(0, 'utf8');
+    // --key is the value cache-get printed on its miss; without it the key is recomputed from the PR.
+    const p = cachePath(o['data-dir'], o.repo, o.pr, o.sha, typeof o.key === 'string' ? o.key : keyHash(cacheKey(o)));
+    if (typeof o['report-file'] !== 'string') throw new Error('--report-file <path> is required');
+    const text = fs.readFileSync(o['report-file'], 'utf8');
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text);
     console.log('cached: ' + path.basename(p));
