@@ -113,9 +113,10 @@ How it behaves:
 
 - **Own PRs only.** It compares the PR author with `gh api user --jq .login` and refuses anything else.
 - **Cost control.** It refuses a PR above 1,500 changed lines, prints the estimated agent count before starting, and caches the report per head commit under `${CLAUDE_PLUGIN_DATA}/reviews/<repo>-<pr>-<sha>-<hash>.md` (the hash covers the PR title, body, base branch and effort level), so a re-run on an unchanged head makes no model calls. It never passes `max` or `ultra` to the built-in review.
+- **Report location.** The report and comment are written to a per-run folder in the session scratchpad or the OS temp directory (`<temp>/gatehouse-review-council/pr-<n>-<sha7>/`), never under `${CLAUDE_PLUGIN_DATA}`, where Claude Code refuses the Write tool. `cache-put` copies the file into `${CLAUDE_PLUGIN_DATA}/reviews/` from node. Write is not pre-approved, so Claude Code may ask once for the temp folder.
 - **Read-only by default.** Its pre-approved tools are Read, Grep, Glob, read-only `gh pr view`, `gh pr diff` and `gh repo view`, the one `gh api user` call, the `/code-review` skill, and its own helper script. `gh pr comment` is deliberately not pre-approved, so Claude Code asks you before it runs.
   Source: https://code.claude.com/docs/en/skills | Checked: 2026-12-31
-- **`--post`.** It shows the exact comment, asks for an explicit yes, then posts one `gh pr comment`. It never approves, requests changes, merges or pushes.
+- **`--post`.** It builds the comment with `council.js render-comment` (quoted evidence goes in code fences longer than any backtick run inside, and `@` mentions and `<!--` outside fences are neutralized, so quoted PR text cannot notify a team or hide content), shows the exact comment, asks for an explicit yes, then posts one `gh pr comment`. It never approves, requests changes, merges or pushes.
 - **No reviewer subagent of its own**, so there is no extra tool surface. If you add one, give it `tools: Read, Grep, Glob` and nothing else.
 - **The DoD checks are pattern matching.** They can over- and under-flag, so the skill applies judgment on top. The fixtures in `skills/review-council/fixtures/` pin the behavior; run `node skills/review-council/scripts/council.test.js`.
 
@@ -125,7 +126,9 @@ What is verified and what is not (checked against Claude Code 2.1.358 and its do
 - VERIFIED: `${CLAUDE_PLUGIN_DATA}` is substituted in plugin skills, and `allowed-tools` takes a space-separated list. Source: https://code.claude.com/docs/en/skills | Checked: 2026-12-31
 - UNVERIFIED: that a skill can start the built-in `/code-review` through the Skill tool under the `Skill(code-review *)` pattern. The docs show Claude can start `/code-review` and that `Skill(...)` rules exist, but not this exact use. If it is refused, the skill says so and runs the DoD checks only.
 - UNVERIFIED: how many agents `/code-review` starts at each effort level, so the printed estimate is "1 forked subagent plus the built-in's own". It is also unmeasured whether this wrapper costs less than the built-in alone.
-- UNVERIFIED: what `/code-review <pr-number>` needs in order to read the PR (it may call `gh` itself and prompt for permission), and whether a Bash heredoc to the `cache-put` helper matches its `allowed-tools` pattern. Neither has been exercised in a live session.
+- UNVERIFIED: what `/code-review <pr-number>` needs in order to read the PR (it may call `gh` itself and prompt for permission). Not exercised in a live session.
+- VERIFIED (live run): the quoted `node "${CLAUDE_PLUGIN_ROOT}/..."` form matches the `allowed-tools` pattern. A live run also showed the Write tool refused under `${CLAUDE_PLUGIN_DATA}`. The permission-modes docs list protected paths (`.claude` and others) without naming the plugin data directory, so that it is protected is observed, not documented. Source: https://code.claude.com/docs/en/permission-modes | Checked: 2026-12-31
+- UNVERIFIED: that Write to the OS temp directory or session scratchpad is allowed without a prompt in every permission mode; the docs list neither as protected but do not say they are exempt from the working-directory rule.
 - UNVERIFIED: the mapping of the built-in's severities (Important, Pre-existing, Nit) to P0-P3 is this skill's own judgment, not a documented equivalence.
 
 ## Keeping token use down

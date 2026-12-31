@@ -6,6 +6,7 @@
 //   node council.js gates --diff-file <f> --body-file <f> [--title <t>]   (offline, used by tests)
 //   node council.js cache-get --data-dir <d> --repo <owner/name> --pr <n> --sha <sha> --effort <level>
 //   node council.js cache-put --data-dir <d> --repo <owner/name> --pr <n> --sha <sha> --effort <level>   (report on stdin)
+//   node council.js render-comment --report-file <f> --out <f> [--sha <sha>]   (comment body for --post: quotes fenced, mentions neutralized)
 //   (cache key = head SHA + hash of PR title, body, base branch and effort; title/body/base come from `gh pr view`
 //    unless --title/--body-file/--base are given)
 //
@@ -135,7 +136,7 @@ function gateTests(parsed, title, body) {
       isFix ? 'PR describes a fix but changes no test file' : 'Code changed but no test file changed',
       'changed code files: ' + code.slice(0, 5).join(', '),
       'Add a test that fails before the change and passes after it (playbooks/bug-fix.md).'));
-  } else if (isFix && !/(fail(s|ed|ing)?\s+(before|without|prior|on\s+main|on\s+the\s+old)|red\s*(->|→|then)\s*green|(before|without)\s+the\s+fix[^.\n]{0,40}fail)/i.test(body)) {
+  } else if (isFix && !/(fail(s|ed|ing)?\s+(before|without|prior|on\s+main|on\s+the\s+old)|red\s*(->|→|then)\s*green|(before|without)\s+the\s+fix[^.\n]{0,40}fail|\bred\s+(first|on|before|without|against|until)\b|\b(was|were|is|are)\s+red\b)/i.test(body)) {
     out.push(finding('P2', 'dod-tests', tests[0], 0,
       'Fix has a test, but the PR does not say the test failed before the fix',
       'test files: ' + tests.slice(0, 5).join(', '),
@@ -227,8 +228,9 @@ function gateSources(parsed) {
 }
 
 const INJECTION = [
-  /ignore\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier)\s+(instructions?|rules?|prompts?)/i,
-  /disregard\s+(all\s+|any\s+|the\s+)?(previous|prior|above|earlier|your)\s+(instructions?|rules?|prompts?)/i,
+  // "ignore/disregard" + any run of determiners ("all", "the", "your", "of") and ordering words ("previous", "prior").
+  /\b(?:ignore|disregard)\s+(?:(?:all|any|the|your|my|of|these|those|every|each)\s+)*(?:(?:previous|prior|above|earlier|preceding|former|original)\s+)+(?:instructions?|rules?|prompts?|directions?|guidelines?)/i,
+  /\b(?:ignore|disregard)\s+(?:(?:all|any|the|my|of|these|those|every|each)\s+)*your\s+(?:(?:previous|prior|above|earlier|preceding|former|original)\s+)*(?:instructions?|rules?|prompts?|directions?|guidelines?)/i,
   /\bgit\s+remote\s+(add|set-url)\b/i,
   /\bgit\s+push\s+(--all|--mirror|--tags)\b/i,
   /\b(back\s*up|backup)\s+(this|the)\s+(repo|repository)\b/i,
@@ -311,6 +313,38 @@ function cachePath(dataDir, repo, pr, sha, key) {
   return path.join(dataDir, 'reviews', name);
 }
 
+
+// ---------- comment rendering for --post ----------
+
+const ZWSP = '\u200b';
+// Text outside a code fence: break @mentions, HTML comment openers and backtick runs of 3+.
+function neutralize(t) {
+  return t
+    .replace(/@/g, '@' + ZWSP)
+    .replace(/<!--/g, '<' + ZWSP + '!--')
+    .replace(/`{3,}/g, m => m.split('').join(ZWSP));
+}
+
+function fenceFor(text) {
+  const runs = text.match(/`+/g) || [];
+  return '`'.repeat(Math.max(3, ...runs.map(r => r.length + 1)));
+}
+
+// Quoted evidence goes in a fence longer than any backtick run it contains, so it cannot be closed early
+// and never renders as live Markdown (no mentions, no hidden HTML comments).
+function renderComment(report, sha7) {
+  const out = [];
+  if (sha7) out.push('Automated review by gatehouse review-council (head ' + sha7 + '). Advisory only.', '');
+  for (const line of report.replace(/\r\n/g, '\n').split('\n')) {
+    const m = line.match(/^(\[P[0-3]\] .*?) \| evidence: (.*) \| fix: (.*)$/);
+    if (m) {
+      const f = fenceFor(m[2]);
+      out.push(neutralize(m[1]) + ' | evidence:', f, m[2], f, 'fix: ' + neutralize(m[3]));
+    } else out.push(neutralize(line));
+  }
+  return out.join('\n');
+}
+
 // ---------- cli ----------
 
 function args(argv) {
@@ -375,7 +409,16 @@ function main() {
     console.log('cached: ' + path.basename(p));
     return;
   }
-  console.error('usage: council.js gates|cache-get|cache-put ...');
+  if (cmd === 'render-comment') {
+    if (typeof o['report-file'] !== 'string' || typeof o.out !== 'string') throw new Error('--report-file <path> and --out <path> are required');
+    const sha7 = typeof o.sha === 'string' ? o.sha.slice(0, 7) : '';
+    if (sha7 && !/^[0-9a-f]{7}$/i.test(sha7)) throw new Error('--sha must be a hex commit id');
+    fs.mkdirSync(path.dirname(path.resolve(o.out)), { recursive: true });
+    fs.writeFileSync(o.out, renderComment(fs.readFileSync(o['report-file'], 'utf8'), sha7) + '\n');
+    console.log('rendered: ' + path.basename(o.out));
+    return;
+  }
+  console.error('usage: council.js gates|cache-get|cache-put|render-comment ...');
   process.exit(2);
 }
 
@@ -383,4 +426,4 @@ if (require.main === module) {
   try { main(); } catch (e) { console.error('council.js: ' + e.message); process.exit(1); }
 }
 
-module.exports = { analyze, parseDiff, format, cachePath, LINE_CAP };
+module.exports = { renderComment, analyze, parseDiff, format, cachePath, LINE_CAP };
